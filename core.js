@@ -9,7 +9,7 @@ export const ABSENCE_TYPES = {
   sick:          { label: 'Sick leave',          icon: '🤒', timed: false, allowHalf: false },
   doctor:        { label: "Doctor's appointment", icon: '🩺', timed: true },
   appointment:   { label: 'Other appointment',   icon: '📋', timed: true },
-  compTime:      { label: 'Comp time (day off)', icon: '⏳', timed: false, allowHalf: false },
+  compTime:      { label: 'Comp time',           icon: '⏳', timed: false, allowHalf: false },
   publicHoliday: { label: 'Public holiday',      icon: '🎉', timed: false, allowHalf: false },
 };
 
@@ -79,6 +79,16 @@ export function atTime(key, hm) {
 /** Typed time → 'HH:MM'. Accepts "8:24", "08:24", "8.24", "8,24", "8h24", "824", "0824", "8".
  *  A single minute digit ("8:5") is rejected because it is ambiguous.
  *  Returns '' for empty input and null if it isn't a valid time. */
+/** '4' / '4,5' / '4:30' → minutes; '' → 0; invalid → null. */
+export function parseHours(str) {
+  const t = String(str ?? '').trim().replace(',', '.');
+  if (t === '') return 0;
+  let m = t.match(/^(\d{1,2}):(\d{2})$/);
+  if (m && +m[2] < 60) return +m[1] * 60 + +m[2];
+  m = t.match(/^\d{1,2}(\.\d+)?$/);
+  return m ? Math.round(Number(t) * 60) : null;
+}
+
 export function parseTime(str) {
   const t = String(str ?? '').trim().replace(/[.,hH ]/g, ':');
   if (t === '') return '';
@@ -271,21 +281,27 @@ export function dayStats(state, key, now = Date.now()) {
 
   let fullDayCredit = 0;
   let vacationDays = 0;
+  let compRaw = 0;
   for (const a of day.absences || []) {
     if (a.type === 'vacation') {
       if (isWorkday(state, key)) vacationDays += a.half ? 0.5 : 1;
       fullDayCredit += a.half ? target / 2 : target;
     } else if (a.type === 'sick') {
       fullDayCredit += target;
+    } else if (a.type === 'compTime') {
+      // comp time is paid out of the overtime balance: it fills the day (so the
+      // week stays even) and is subtracted from the overall balance instead
+      compRaw += a.min > 0 ? a.min : target;
     }
   }
-  fullDayCredit = Math.min(fullDayCredit, target);
+  const compMin = Math.min(compRaw, Math.max(0, target - Math.min(fullDayCredit, target)));
+  fullDayCredit = Math.min(fullDayCredit, target) + compMin;
   const apptCredit = apptMerged.reduce((sum, [a, b]) => sum + apptCounted(state, key, a, b), 0);
 
   const absenceCredit = fullDayCredit + apptCredit;
   const credited = worked + absenceCredit;
   return {
-    key, target, worked, pause, pauseDeducted, absenceCredit, apptCredit, credited,
+    key, target, worked, pause, pauseDeducted, absenceCredit, apptCredit, compMin, credited,
     diff: credited - target,
     intervals,
     first: intervals[0]?.start ?? null,
@@ -313,7 +329,7 @@ export function balanceBefore(state, key, now = Date.now()) {
   const today = dateKey(now);
   for (let k = state.settings.startDate; k < key && k <= today; k = addDays(k, 1)) {
     const d = dayStats(state, k, now);
-    if (countsTowardBalance(d, today)) b += d.diff;
+    if (countsTowardBalance(d, today)) b += d.diff - d.compMin;
   }
   return b;
 }
@@ -478,7 +494,7 @@ export function toCSV(state, from, to, today, now = Date.now()) {
       ...d.intervals.filter(isAppt).map((i) => `${PERIOD_KINDS[i.kind].long || PERIOD_KINDS[i.kind].label} ${timeOf(i.start)}-${timeOf(i.end)}`),
       ...d.absences.map((a) => {
         const t = ABSENCE_TYPES[a.type]?.label || a.type;
-        return a.half ? `${t} (half)` : t;
+        return a.half ? `${t} (half)` : a.min ? `${t} ${hours(a.min)} h` : t;
       }),
     ];
     if (d.holiday && !d.absences.some((a) => a.type === 'publicHoliday')) abs.push(d.holiday);

@@ -229,6 +229,34 @@ for (const scheme of ['light', 'dark']) {
   await ctx.close();
 }
 
+// comp time: half day worked, 4 h comp time → week even, overall −4 h
+{
+  const ctx = await browser.newContext({ ...devices['iPhone 15'], colorScheme: 'light' });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.clock.install({ time: new Date('2026-11-23T08:00:00') }); // Monday
+  await page.goto(URL);
+  await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('timetrack.v1') || 'null');
+    if (s) { s.settings.startDate = '2026-11-23'; s.settings.weeklyHours = 40; localStorage.setItem('timetrack.v1', JSON.stringify(s)); }
+  });
+  await page.click('[data-tab="today"]');
+  await page.click('[data-act="in"]');
+  await page.clock.fastForward('04:00:00');
+  await page.click('[data-act="out"]');
+  await page.click('[data-act="edit"]');
+  await page.selectOption('#addAbsType', 'compTime');
+  await page.fill('[data-a="0"][data-f="hours"]', '4,0');
+  await page.screenshot({ path: 'shots/comptime-editor-light.png' });
+  await page.click('[data-act="dlg-save"]');
+  const txt = (await page.textContent('#view')).replace(/\s+/g, ' ');
+  assert.match(txt, /Comp time 4:00 h/, txt);
+  assert.match(txt, /Today ±\s*[+]?0:00/, txt);
+  await page.click('[data-tab="month"]');
+  assert.match((await page.textContent('#view')).replace(/\s+/g, ' '), /Overtime balance since [^−+]*−4:00/);
+  await ctx.close();
+}
+
 // render PNG icons from the SVG
 const ictx = await browser.newContext({ deviceScaleFactor: 1 });
 const ip = await ictx.newPage();

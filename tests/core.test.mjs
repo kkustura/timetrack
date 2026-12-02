@@ -377,3 +377,29 @@ test('leave time assumes the pause when work + appointment exceed 6 h', () => {
   const t2 = at(MON, '11:30');
   assert.equal(C.timeOf(C.leaveAt(s, C.dayStats(s, MON, t2), 7 * 60, t2)), '15:58');
 });
+
+test('comp time fills the day/week but comes out of the overall balance', () => {
+  const s = fresh();
+  s.settings.startDate = MON;
+  // Tue: 4 h overtime; next Mon: half day worked + 4 h comp time
+  const TUE = '2026-11-17', NMON = '2026-11-23';
+  s.days[TUE] = { work: [{ start: at(TUE, '07:00'), end: at(TUE, '19:00') }] }; // 12 h, target 8
+  s.days[NMON] = {
+    work: [{ start: at(NMON, '08:00'), end: at(NMON, '12:00') }],
+    absences: [{ id: 'c', type: 'compTime', min: 240 }],
+  };
+  const d = C.dayStats(s, NMON, at(NMON, '20:00'));
+  assert.equal(d.compMin, 240);
+  assert.equal(d.diff, 0); // week not affected
+  // overall: the 4 h comp time is subtracted (Mon/Wed–Fri of week 1 are empty days)
+  const before = C.balanceBefore(s, NMON, at(NMON, '20:00'));
+  const after = C.balanceBefore(s, '2026-11-24', at(NMON, '20:00'));
+  assert.equal(after - before, -240);
+  // a full day of comp time without hours = the whole target
+  s.days[NMON].absences[0] = { id: 'c', type: 'compTime' };
+  s.days[NMON].work = [];
+  assert.equal(C.dayStats(s, NMON, at(NMON, '20:00')).compMin, 480);
+  assert.equal(C.parseHours('4,5'), 270);
+  assert.equal(C.parseHours('3:30'), 210);
+  assert.equal(C.parseHours('x'), null);
+});

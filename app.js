@@ -69,6 +69,7 @@ function absLabel(a) {
   let s = `${t.icon} ${t.label}`;
   if (t.timed && a.start) s += ` ${a.start}–${a.end}`;
   if (a.half) s += ' (½ day)';
+  if (a.type === 'compTime') s += a.min ? ` ${C.fmtDur(a.min)} h` : ' (full day)';
   return s;
 }
 
@@ -137,7 +138,7 @@ function render() {
 }
 
 const DAY = 24 * 60 * C.MIN;
-const APP_VERSION = 18; // keep in sync with CACHE in sw.js
+const APP_VERSION = 19; // keep in sync with CACHE in sw.js
 
 function backupReminder(t) {
   const meta = state.meta;
@@ -506,7 +507,7 @@ function openEditor(key, preset) {
   draft = {
     key,
     work: (day.work || []).map((w) => ({ start: C.timeOf(w.start), end: C.timeOf(w.end), kind: C.isAppt(w) ? w.kind : 'work', note: w.note || '' })),
-    absences: (day.absences || []).map((a) => ({ ...a })),
+    absences: (day.absences || []).map((a) => ({ ...a, ...(a.type === 'compTime' ? { hours: a.min ? C.fmtDur(a.min) : '' } : {}) })),
     note: day.note || '',
   };
   if (preset && C.PERIOD_KINDS[preset]) draft.work.push({ start: '09:00', end: '10:00', kind: preset, note: '' });
@@ -560,6 +561,8 @@ function renderEditor() {
           </select>
           <button type="button" class="b-icon" data-act="dlg-del-abs" data-i="${i}" aria-label="Delete">✕</button>
           ${t.allowHalf ? `<label class="row small"><input type="checkbox" data-a="${i}" data-f="half" ${a.half ? 'checked' : ''}> Half day</label>` : ''}
+          ${a.type === 'compTime' ? `<label class="row small">Hours <input type="text" inputmode="decimal" class="hrs" placeholder="all day" autocomplete="off" maxlength="5" data-a="${i}" data-f="hours" value="${esc(a.hours || '')}"></label>
+          <span class="muted small">Taken from your overtime balance, so this week isn't affected. Leave empty for a full day.</span>` : ''}
           <input type="text" data-a="${i}" data-f="note" value="${esc(a.note || '')}" placeholder="${a.type === 'publicHoliday' ? 'Name of holiday' : 'Note (optional)'}">
         </div>`;
       }).join('')}
@@ -592,8 +595,10 @@ function saveEditor() {
     work.push(p);
   }
   work.sort((a, b) => a.start - b.start);
+  if (draft.absences.some((a) => a.type === 'compTime' && C.parseHours(a.hours) === null)) { toast('Please enter comp time hours like 4 or 3:30'); return; }
   const absences = draft.absences.map((a) => {
     const out = { id: a.id, type: a.type };
+    if (a.type === 'compTime' && C.parseHours(a.hours) > 0) out.min = C.parseHours(a.hours);
     if (C.ABSENCE_TYPES[a.type].allowHalf && a.half) out.half = true;
     if (a.note?.trim()) out.note = a.note.trim();
     return out;

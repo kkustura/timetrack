@@ -138,7 +138,7 @@ function render() {
 }
 
 const DAY = 24 * 60 * C.MIN;
-const APP_VERSION = 19; // keep in sync with CACHE in sw.js
+const APP_VERSION = 20; // keep in sync with CACHE in sw.js
 
 function backupReminder(t) {
   const meta = state.meta;
@@ -238,7 +238,7 @@ function viewToday() {
       ${mode && editSince ? `<div class="row" style="margin-top:10px"><span class="muted small">${mode === 'work' ? 'Started' : 'Pause started'} at</span>
         <input ${TIME_ATTRS} id="sinceInput" value="${C.timeOf(cur.since)}"></div>` : ''}
       <div class="timers">
-        <div class="big" id="liveClock">${C.fmtClock(d.worked)}</div>
+        <div class="big" id="liveClock">${C.fmtClock(d.credited)}</div>
         ${mode === 'pause' ? `<div class="pause-timer" title="Current pause">⏸ <span id="livePause">${C.fmtClock((t - cur.since) / C.MIN)}</span></div>` : ''}
       </div>
       <div class="muted small">worked today${d.target ? ` of ${C.fmtDur(d.target)} h target` : ''}${leave ? `<br>(target reached at ${C.timeOf(leave)})` : ''}</div>
@@ -827,7 +827,7 @@ function tick() {
   if (minute !== lastMinute && !typing) { lastMinute = minute; render(); return; }
   if (state.current) {
     const clock = document.getElementById('liveClock');
-    if (clock) clock.textContent = C.fmtClock(C.dayStats(state, todayKey(), now()).worked);
+    if (clock) clock.textContent = C.fmtClock(C.dayStats(state, todayKey(), now()).credited);
     const pause = document.getElementById('livePause');
     if (pause && state.current.mode === 'pause') pause.textContent = C.fmtClock((now() - state.current.since) / C.MIN);
   }

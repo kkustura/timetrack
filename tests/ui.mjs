@@ -224,7 +224,7 @@ for (const scheme of ['light', 'dark']) {
   const txt = (await page.textContent('#view')).replace(/\s+/g, ' ');
   assert.match(txt, /Doctor ?07:00–09:00 · counts 08:00–16:00 only ?1:00/, txt);
   assert.doesNotMatch(txt, /h appointment/);
-  assert.match(await page.textContent('#liveClock'), /^1:00:0\d$/);
+  assert.match(await page.textContent('#liveClock'), /^2:00:0\d$/); // 1:00 work + 1:00 doctor
   await page.screenshot({ path: 'shots/doctor-light.png', fullPage: true });
   await ctx.close();
 }

@@ -234,11 +234,11 @@ for (const scheme of ['light', 'dark']) {
   const ctx = await browser.newContext({ ...devices['iPhone 15'], colorScheme: 'light' });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.clock.install({ time: new Date('2026-11-23T08:00:00') }); // Monday
+  await page.clock.install({ time: new Date('2026-11-27T08:00:00') }); // Friday
   await page.goto(URL);
   await page.evaluate(() => {
     const s = JSON.parse(localStorage.getItem('timetrack.v1') || 'null');
-    if (s) { s.settings.startDate = '2026-11-23'; s.settings.weeklyHours = 40; localStorage.setItem('timetrack.v1', JSON.stringify(s)); }
+    if (s) { s.settings.startDate = '2026-11-27'; s.settings.weeklyHours = 40; localStorage.setItem('timetrack.v1', JSON.stringify(s)); }
   });
   await page.click('[data-tab="today"]');
   await page.click('[data-act="in"]');

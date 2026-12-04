@@ -334,6 +334,28 @@ export function balanceBefore(state, key, now = Date.now()) {
   return b;
 }
 
+/** Overall overtime balance, counted in whole weeks: a week's result moves into the
+ *  balance only once its last working day is done (clocked out, or the day is over).
+ *  Comp time is taken out of the balance with its week. */
+export function overallBalance(state, now = Date.now()) {
+  const s = state.settings;
+  const today = dateKey(now);
+  let b = Number(s.initialBalanceMin) || 0;
+  const lastWd = [1, 2, 3, 4, 5, 6, 0].filter((x) => s.workdays.includes(x)).pop();
+  let monday = addDays(s.startDate, -((weekday(s.startDate) + 6) % 7));
+  for (; monday <= today; monday = addDays(monday, 7)) {
+    const days = keysBetween(monday, addDays(monday, 6));
+    const closer = lastWd === undefined ? days[6] : days[(lastWd + 6) % 7];
+    if (closer > today) break;
+    if (closer === today && !countsTowardBalance(dayStats(state, closer, now), today, s.startDate)) break;
+    for (const k of days) {
+      const d = dayStats(state, k, now);
+      if (countsTowardBalance(d, today, s.startDate)) b += d.diff - d.compMin;
+    }
+  }
+  return b;
+}
+
 export function rangeTotals(state, from, to, today, now = Date.now()) {
   const t = { target: 0, targetSoFar: 0, worked: 0, pause: 0, credited: 0, diff: 0, days: [] };
   for (const k of keysBetween(from, to)) {

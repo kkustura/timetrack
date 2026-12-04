@@ -138,7 +138,7 @@ function render() {
 }
 
 const DAY = 24 * 60 * C.MIN;
-const APP_VERSION = 20; // keep in sync with CACHE in sw.js
+const APP_VERSION = 21; // keep in sync with CACHE in sw.js
 
 function backupReminder(t) {
   const meta = state.meta;
@@ -384,11 +384,12 @@ function viewMonth() {
     html += `<h2>Public holidays</h2><div class="list">${holidays.map((d) =>
       `<div class="li"><span class="cal-hn">${Number(d.key.slice(8))}</span><span class="grow">${esc(d.holiday)}</span><span class="muted small">${WD_SHORT[C.weekday(d.key)]}</span></div>`).join('')}</div>`;
   }
-  const overall = C.balanceBefore(state, C.addDays(today, 1), t);
+  const overall = C.overallBalance(state, t);
   html += `<h2>Overall</h2><div class="list"><div class="li">
     <span class="grow small muted">Overtime balance since ${esc(shortDate(state.settings.startDate))}</span>
     <span class="num small ${signCls(overall)}">${C.fmtDur(overall, true)}</span>
-  </div></div>`;
+  </div></div>
+  <p class="muted small" style="margin:-4px 4px 0">Updated once a week, after you clock out on your last working day. The running week stays in Week ±.</p>`;
   return html;
 }
 

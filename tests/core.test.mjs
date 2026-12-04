@@ -403,3 +403,24 @@ test('comp time fills the day/week but comes out of the overall balance', () => 
   assert.equal(C.parseHours('3:30'), 210);
   assert.equal(C.parseHours('x'), null);
 });
+
+test('overall balance only takes whole weeks, after the last workday is done', () => {
+  const s = fresh();
+  s.settings.startDate = MON;
+  s.settings.autoPause = false;
+  const day = (k, from, to) => ({ work: [{ start: at(k, from), end: at(k, to) }] });
+  // week 1: Mon–Fri 9 h each (target 8) → +5 h
+  for (const d of ['16', '17', '18', '19']) s.days[`2026-11-${d}`] = day(`2026-11-${d}`, '08:00', '17:00');
+  C.clockIn(s, at('2026-11-20', '08:00'));
+  assert.equal(C.overallBalance(s, at('2026-11-20', '12:00')), 0); // Friday, not clocked out yet
+  C.clockOut(s, at('2026-11-20', '17:00'));
+  assert.equal(C.overallBalance(s, at('2026-11-20', '18:00')), 5 * 60); // Friday done
+  // week 2: Monday +1 h, rest not yet worked
+  s.days['2026-11-23'] = day('2026-11-23', '08:00', '17:00');
+  assert.equal(C.overallBalance(s, at('2026-11-24', '10:00')), 5 * 60); // week 2 not counted yet
+  // comp time in week 2 comes out of the balance once that week is done
+  s.days['2026-11-24'] = { absences: [{ id: 'c', type: 'compTime', min: 480 }] };
+  for (const d of ['25', '26']) s.days[`2026-11-${d}`] = day(`2026-11-${d}`, '08:00', '16:00');
+  s.days['2026-11-27'] = day('2026-11-27', '08:00', '15:00');
+  assert.equal(C.overallBalance(s, at('2026-11-27', '20:00')), 5 * 60 + 60 - 60 - 8 * 60);
+});

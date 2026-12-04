@@ -254,6 +254,20 @@ for (const scheme of ['light', 'dark']) {
   assert.match(txt, /Today ±\s*[+]?0:00/, txt);
   await page.click('[data-tab="month"]');
   assert.match((await page.textContent('#view')).replace(/\s+/g, ' '), /Overtime balance since [^−+]*−4:00/);
+  await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('timetrack.v1'));
+    s.settings.initialBalanceMin = 471; // 7:51 carried in → 3:51 now
+    s.days['2026-11-30'] = { absences: [{ id: 'c2', type: 'compTime', min: 240 }] };
+    localStorage.setItem('timetrack.v1', JSON.stringify(s));
+  });
+  await page.reload();
+  await page.click('[data-tab="month"]');
+  const mt = (await page.textContent('#view')).replace(/\s+/g, ' ');
+  assert.match(mt, /Overtime balance since [^−+]*\+3:51/, mt);
+  assert.match(mt, /Booked as comp time \(Mon, Nov 30 4:00 h\) ?−4:00/, mt);
+  assert.match(mt, /Left after bookings ?−0:09/, mt);
+  await page.locator('h2', { hasText: 'Overall' }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'shots/booked-light.png' });
   await ctx.close();
 }
 

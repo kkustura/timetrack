@@ -337,7 +337,7 @@ export function balanceBefore(state, key, now = Date.now()) {
 /** Overall overtime balance, counted in whole weeks: a week's result moves into the
  *  balance only once its last working day is done (clocked out, or the day is over).
  *  Comp time is taken out of the balance with its week. */
-export function overallBalance(state, now = Date.now()) {
+export function overallBalance(state, now = Date.now(), opts = {}) {
   const s = state.settings;
   const today = dateKey(now);
   let b = Number(s.initialBalanceMin) || 0;
@@ -348,12 +348,28 @@ export function overallBalance(state, now = Date.now()) {
     const closer = lastWd === undefined ? days[6] : days[(lastWd + 6) % 7];
     if (closer > today) break;
     if (closer === today && !countsTowardBalance(dayStats(state, closer, now), today, s.startDate)) break;
+    if (opts.openWeek) opts.openWeek.monday = addDays(monday, 7);
     for (const k of days) {
       const d = dayStats(state, k, now);
       if (countsTowardBalance(d, today, s.startDate)) b += d.diff - d.compMin;
     }
   }
   return b;
+}
+
+/** Comp time entered for days whose week isn't in the overall balance yet. */
+export function bookedCompTime(state, now = Date.now()) {
+  const open = { monday: addDays(state.settings.startDate, -((weekday(state.settings.startDate) + 6) % 7)) };
+  overallBalance(state, now, { openWeek: open });
+  let min = 0;
+  const days = [];
+  for (const k of Object.keys(state.days).sort()) {
+    if (k < open.monday || k < state.settings.startDate) continue;
+    if (!(state.days[k].absences || []).some((a) => a.type === 'compTime')) continue;
+    const c = dayStats(state, k, now).compMin;
+    if (c > 0) { min += c; days.push({ key: k, min: c }); }
+  }
+  return { min, days };
 }
 
 export function rangeTotals(state, from, to, today, now = Date.now()) {

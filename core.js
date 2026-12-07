@@ -10,7 +10,7 @@ export const ABSENCE_TYPES = {
   doctor:        { label: "Doctor's appointment", icon: '🩺', timed: true },
   appointment:   { label: 'Other appointment',   icon: '📋', timed: true },
   compTime:      { label: 'Comp time',           icon: '⏳', timed: false, allowHalf: false },
-  publicHoliday: { label: 'Public holiday',      icon: '🎉', timed: false, allowHalf: false },
+  publicHoliday: { label: 'Public holiday',      icon: '🎉', timed: false, allowHalf: true },
 };
 
 export const HOLIDAY_REGIONS = {
@@ -182,15 +182,25 @@ export function holidayName(state, key) {
   return publicHolidays(Number(key.slice(0, 4)), state.settings.holidayRegion)[key] || null;
 }
 
-/** A regular working day (ignores the tracking start date). */
+const manualHoliday = (state, key) => (state.days[key]?.absences || []).find((a) => a.type === 'publicHoliday');
+
+/** A half-day holiday (e.g. Christmas Eve afternoon) entered by hand. */
+export const isHalfHoliday = (state, key) => !!manualHoliday(state, key)?.half;
+
+/** A regular working day (ignores the tracking start date). A half-day holiday is
+ *  still a working day, with half the target. */
 export function isWorkday(state, key) {
-  return state.settings.workdays.includes(weekday(key)) && !holidayName(state, key);
+  if (!state.settings.workdays.includes(weekday(key))) return false;
+  const m = manualHoliday(state, key);
+  if (m) return !!m.half;
+  return !publicHolidays(Number(key.slice(0, 4)), state.settings.holidayRegion)[key];
 }
 
 export function dailyTarget(state, key) {
   const s = state.settings;
   if (key < s.startDate || !isWorkday(state, key) || !s.workdays.length) return 0;
-  return (s.weeklyHours * 60) / s.workdays.length;
+  const full = (s.weeklyHours * 60) / s.workdays.length;
+  return isHalfHoliday(state, key) ? full / 2 : full;
 }
 
 // ---------- interval math ----------
@@ -473,25 +483,46 @@ export function clockOut(state, now) {
   return applyAutoPause(state, key);
 }
 
-/** If a day of more than `minPauseAfterMin` was worked without any pause, cut the
- *  standard pause (autoPauseStart, minPauseMin long) out of the work time. */
+/** After clock-out: if more than `minPauseAfterMin` was worked with less than
+ *  `minPauseMin` of pause, cut the missing minutes out of the work time as an extra
+ *  pause, starting at `autoPauseStart` (12:00) — or right after a pause that is
+ *  already running at that time. Returns the minutes added (0 = nothing). */
 export function applyAutoPause(state, key) {
   const s = state.settings;
   const day = state.days[key];
-  if (!s.autoPause || !day?.work?.length || !(s.minPauseMin > 0)) return false;
-  const merged = merge(day.work.map((w) => [w.start, w.end]));
-  if (merged.length !== 1) return false; // a pause was already taken
-  let plain = merge(day.work.filter((w) => !isAppt(w)).map((w) => [w.start, w.end]));
-  for (const w of day.work) if (isAppt(w)) plain = subtract(plain, [w.start, w.end]);
-  if (total(plain) <= s.minPauseAfterMin) return false;
-  const ps = atTime(key, s.autoPauseStart);
-  const pe = ps + s.minPauseMin * MIN;
-  const i = day.work.findIndex((w) => !isAppt(w) && w.start < ps && w.end > pe);
-  if (i < 0) return false; // pause window must lie inside a work period
-  const w = day.work[i];
-  day.work.splice(i, 1, { start: w.start, end: ps }, { start: pe, end: w.end });
-  day.autoPause = true;
-  return true;
+  if (!s.autoPause || !day?.work?.length || !(s.minPauseMin > 0)) return 0;
+  const d = dayStats(state, key, Date.now());
+  if (d.running || d.onPause) return 0;
+  const worked = d.worked + d.pauseDeducted;
+  const missing = Math.round(s.minPauseMin - d.pause);
+  if (worked <= s.minPauseAfterMin || missing < 1) return 0;
+
+  const all = merge(day.work.map((w) => [w.start, w.end]));
+  const first = all[0][0], last = all[all.length - 1][1];
+  let p = atTime(key, s.autoPauseStart);
+  if (p <= first || p >= last) p = first + Math.round((last - first) / 2 / MIN) * MIN;
+  const gap = all.findIndex(([, b], i) => i + 1 < all.length && p >= b && p < all[i + 1][0]);
+  if (gap >= 0) p = all[gap + 1][0]; // 12:00 is already pause: continue right after it
+
+  let left = missing * MIN;
+  const cuts = [];
+  for (const w of [...day.work].filter((x) => !isAppt(x)).sort((x, y) => x.start - y.start)) {
+    if (left <= 0) break;
+    if (w.end <= p) continue;
+    const a = Math.max(w.start, p);
+    const b = Math.min(w.end, a + left);
+    cuts.push([a, b]);
+    left -= b - a;
+    p = b;
+  }
+  if (left > 0) return 0; // not enough work after that point
+  let work = day.work;
+  for (const c of cuts) {
+    work = work.flatMap((w) => (isAppt(w) ? [w] : subtract([[w.start, w.end]], c).map(([a, b]) => ({ ...w, start: a, end: b }))));
+  }
+  day.work = work.filter((w) => w.end - w.start >= MIN || isAppt(w)).sort((x, y) => x.start - y.start);
+  day.autoPauses = [...(day.autoPauses || []), ...cuts.map(([a, b]) => ({ start: a, end: b }))];
+  return missing;
 }
 
 /** Cut appointment periods out of the work periods of `key` (and out of a running

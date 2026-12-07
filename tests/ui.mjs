@@ -193,11 +193,11 @@ for (const scheme of ['light', 'dark']) {
   await page.click('[data-act="out"]');
   assert.match(await page.textContent('#toast'), /30 min pause added/);
   const txt = (await page.textContent('#view')).replace(/\s+/g, ' ');
-  assert.match(txt, /Pause ?12:00–12:30 ?auto/);
+  assert.match(txt, /Pause ⚠️ ?12:00–12:30 \(added automatically\)/);
   assert.match(txt, /Today ±\s*\+0:00|Today ±\s*0:00/);
   await page.screenshot({ path: 'shots/autopause-light.png' });
   await page.click('[data-tab="settings"]');
-  assert.match(await page.textContent('#view'), /12:00–12:30 is recorded as pause/);
+  assert.match(await page.textContent('#view'), /the missing minutes are recorded as pause from 12:00/);
   await ctx.close();
 }
 
@@ -268,6 +268,53 @@ for (const scheme of ['light', 'dark']) {
   assert.match(mt, /Left after bookings ?−0:09/, mt);
   await page.locator('h2', { hasText: 'Overall' }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'shots/booked-light.png' });
+  await ctx.close();
+}
+
+// short pause filled up from 12:00; half-day holiday
+{
+  const ctx = await browser.newContext({ ...devices['iPhone 15'], colorScheme: 'light' });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.clock.install({ time: new Date('2026-12-07T08:00:00') });
+  await page.goto(URL);
+  await page.click('[data-tab="today"]');
+  await page.click('[data-act="in"]');
+  await page.clock.fastForward('04:20:00');
+  await page.click('[data-act="pause"]');
+  await page.clock.fastForward('00:20:00');
+  await page.click('[data-act="resume"]');
+  await page.clock.fastForward('04:00:00');
+  await page.click('[data-act="out"]');
+  assert.match(await page.textContent('#toast'), /10 min pause added/);
+  const txt = (await page.textContent('#view')).replace(/\s+/g, ' ');
+  assert.match(txt, /Pause ⚠️ ?12:00–12:10 \(added automatically\) ?0:10/, txt);
+  assert.match(txt, /Pause ?12:20–12:40 ?0:20/, txt);
+  assert.doesNotMatch(txt, /Pause is shorter|deducted/);
+  await page.screenshot({ path: 'shots/pausefill-light.png', fullPage: true });
+
+  // Christmas Eve as half-day holiday → target halved
+  await page.click('[data-tab="month"]');
+  await page.click('[data-act="month"][data-d="1"]').catch(() => {});
+  await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('timetrack.v1'));
+    s.settings.weeklyHours = 38.5;
+    localStorage.setItem('timetrack.v1', JSON.stringify(s));
+  });
+  await page.clock.setSystemTime(new Date('2026-12-24T08:00:00'));
+  await page.reload();
+  await page.click('[data-tab="today"]');
+  await page.click('[data-act="edit"]');
+  await page.selectOption('#addAbsType', 'publicHoliday');
+  await page.check('[data-a="0"][data-f="half"]');
+  await page.fill('[data-a="0"][data-f="note"]', 'Christmas Eve');
+  await page.click('[data-act="dlg-save"]');
+  const t2 = (await page.textContent('#view')).replace(/\s+/g, ' ');
+  assert.match(t2, /of 3:51 h target/, t2);
+  assert.match(t2, /Christmas Eve/);
+  await page.click('[data-tab="month"]');
+  assert.equal(await page.$('.cal-cell.today.dayoff'), null);
+  assert.doesNotMatch(await page.textContent('#view'), /⚠️/);
   await ctx.close();
 }
 

@@ -138,7 +138,7 @@ function render() {
 }
 
 const DAY = 24 * 60 * C.MIN;
-const APP_VERSION = 22; // keep in sync with CACHE in sw.js
+const APP_VERSION = 23; // keep in sync with CACHE in sw.js
 
 function backupReminder(t) {
   const meta = state.meta;
@@ -177,6 +177,24 @@ function fridayNote(key, d, t) {
       : `Weekly balance – ${C.fmtDur(still)} h to go today 🏖️`;
   }
   return `<div class="friday-note">${msg}</div>`;
+}
+
+/** Pause rows for the gap [a, b]; parts added automatically get their own row. */
+function pauseRows(key, a, b) {
+  const day = state.days[key] || {};
+  const autos = (day.autoPauses || []).filter((p) => p.end > a && p.start < b).sort((x, y) => x.start - y.start);
+  const row = (x, y, auto) => `<div class="li"><span class="tag pause">Pause${auto ? ' ⚠️' : ''}</span><span class="grow num">${C.timeOf(x)}–${C.timeOf(y)}${auto ? ' <span class="muted small">(added automatically)</span>' : ''}</span><span class="num muted">${C.fmtDur((y - x) / C.MIN)}</span></div>`;
+  if (!autos.length) return [row(a, b, day.autoPause)]; // older days: whole gap was the auto pause
+  const out = [];
+  let t = a;
+  for (const p of autos) {
+    const x = Math.max(p.start, a), y = Math.min(p.end, b);
+    if (x - t >= C.MIN) out.push(row(t, x, false));
+    out.push(row(x, y, true));
+    t = y;
+  }
+  if (b - t >= C.MIN) out.push(row(t, b, false));
+  return out;
 }
 
 function dayTitle(key, today) {
@@ -256,7 +274,6 @@ function viewToday() {
     </section>`;
   }
 
-  d.warnings.forEach((w) => { html += `<div class="warn">⚠️ ${esc(w)}</div>`; });
 
   // stats
   if (isToday) {
@@ -279,9 +296,7 @@ function viewToday() {
   const rows = [];
   let prev = null;
   d.intervals.forEach((iv) => {
-    if (prev !== null && iv.start - prev >= C.MIN) {
-      rows.push(`<div class="li"><span class="tag pause">Pause</span><span class="grow num">${C.timeOf(prev)}–${C.timeOf(iv.start)}${state.days[key]?.autoPause ? ' <span class="muted small">auto</span>' : ''}</span><span class="num muted">${C.fmtDur((iv.start - prev) / C.MIN)}</span></div>`);
-    }
+    if (prev !== null && iv.start - prev >= C.MIN) rows.push(...pauseRows(key, prev, iv.start));
     prev = prev === null ? iv.end : Math.max(prev, iv.end);
     const range = `${C.timeOf(iv.start)}–${iv.running ? 'now' : C.timeOf(iv.end)}`;
     if (C.isAppt(iv)) {
@@ -357,11 +372,11 @@ function viewMonth() {
     const wd = C.weekday(d.key);
     const weekend = !state.settings.workdays.includes(wd);
     const vacation = d.absences.some((a) => a.type === 'vacation');
-    const dayOff = !!d.holiday || vacation;
+    const dayOff = (!!d.holiday && !C.isHalfHoliday(state, d.key)) || vacation;
     if (d.holiday) holidays.push(d);
     const showDiff = C.countsTowardBalance(d, today, state.settings.startDate) && (d.target || d.credited);
     const icons = [...new Set(d.absences.filter((a) => a.type !== 'publicHoliday' && a.type !== 'vacation')
-      .map((a) => C.ABSENCE_TYPES[a.type]?.icon))].join('') + (d.note ? '📝' : '') + (d.warnings.length ? '⚠️' : '');
+      .map((a) => C.ABSENCE_TYPES[a.type]?.icon))].join('') + (d.note ? '📝' : '');
     const title = [shortDate(d.key), d.holiday, ...d.absences.filter((a) => a.type !== 'publicHoliday').map(absLabel)].filter(Boolean).join(' · ');
     cells.push(`<div class="cal-cell${weekend ? ' weekend' : ''}${dayOff ? ' dayoff' : ''}${d.key === today ? ' today' : ''}${d.running || d.onPause ? ' live' : ''}"
         data-act="edit" data-key="${d.key}" title="${esc(title)}" role="button" aria-label="${esc(title)}">
@@ -487,11 +502,11 @@ function viewSettings() {
       <option value="deduct" ${s.pauseRule === 'deduct' ? 'selected' : ''}>Auto-deduct</option>
     </select></label>
     <label class="field inline"><span class="k">Minimum pause (min)</span><input type="number" min="0" step="5" inputmode="numeric" data-set="minPauseMin" value="${s.minPauseMin}"></label>
-    <label class="field inline"><span class="k">Add pause if none taken</span><input type="checkbox" data-set="autoPause" ${s.autoPause ? 'checked' : ''}></label>
+    <label class="field inline"><span class="k">Fill up short pause</span><input type="checkbox" data-set="autoPause" ${s.autoPause ? 'checked' : ''}></label>
     ${s.autoPause ? `<label class="field inline"><span class="k">Automatic pause starts at</span><input ${TIME_ATTRS} data-set="autoPauseStart" value="${s.autoPauseStart}"></label>` : ''}
     <label class="field inline"><span class="k">Required after (h)</span><input type="text" inputmode="decimal" data-set="minPauseAfterH" value="${s.minPauseAfterMin / 60}"></label>
   </div>
-  ${s.autoPause ? `<p class="muted small" style="margin:-4px 4px 0">When you clock out after more than ${C.fmtDur(s.minPauseAfterMin)} h without any pause, ${s.autoPauseStart}–${C.timeOf(C.atTime('2000-01-01', s.autoPauseStart) + s.minPauseMin * C.MIN)} is recorded as pause.</p>` : ''}
+  ${s.autoPause ? `<p class="muted small" style="margin:-4px 4px 0">When you clock out after more than ${C.fmtDur(s.minPauseAfterMin)} h with less than ${s.minPauseMin} min pause, the missing minutes are recorded as pause from ${s.autoPauseStart} (or right after a pause running then).</p>` : ''}
 
   <h2>Public holidays</h2><div class="list">
     <label class="field inline"><span class="k">Region</span><select data-set="holidayRegion">
@@ -652,7 +667,7 @@ const actions = {
     const auto = C.clockOut(state, now());
     editSince = false;
     const d = C.dayStats(state, todayKey(), now());
-    toast(`Clocked out · ${C.fmtDur(d.worked)} h worked${auto ? ` · ${state.settings.minPauseMin} min pause added` : ''}`);
+    toast(`Clocked out · ${C.fmtDur(d.worked)} h worked${auto ? ` · ${auto} min pause added` : ''}`);
   },
   'toggle-since'() { editSince = !editSince; },
   'fix-stale'() {
@@ -663,7 +678,7 @@ const actions = {
     let end = v ? C.atTime(k, v) : cur.since;
     if (end < cur.since) end = cur.since;
     const auto = C.clockOut(state, end);
-    toast(auto ? `Fixed · ${state.settings.minPauseMin} min pause added` : 'Fixed');
+    toast(auto ? `Fixed · ${auto} min pause added` : 'Fixed');
   },
   edit(el) { openEditor(el.dataset.key); return false; },
   quick(el) {

@@ -95,7 +95,7 @@ test('auto pause splits the work period, never the appointment', () => {
   const s = fresh();
   s.days[MON] = { work: [{ start: at(MON, '07:00'), end: at(MON, '09:00'), kind: 'doctor' }] };
   C.clockIn(s, at(MON, '09:00'));
-  assert.equal(C.clockOut(s, at(MON, '16:00')), true);
+  assert.equal(C.clockOut(s, at(MON, '16:00')), 30);
   assert.deepEqual(s.days[MON].work.map((w) => [C.timeOf(w.start), C.timeOf(w.end), w.kind]), [
     ['07:00', '09:00', 'doctor'], ['09:00', '12:00', undefined], ['12:30', '16:00', undefined]]);
 });
@@ -250,37 +250,76 @@ test('automatic pause on clock-out', () => {
   // full day without pause → 12:00–12:30 inserted
   let s = fresh();
   C.clockIn(s, at(MON, '08:00'));
-  assert.equal(C.clockOut(s, at(MON, '16:30')), true);
+  assert.equal(C.clockOut(s, at(MON, '16:30')), 30);
   let d = C.dayStats(s, MON, at(MON, '18:00'));
   assert.equal(d.worked, 480);
   assert.equal(d.pause, 30);
   assert.equal(C.timeOf(s.days[MON].work[0].end), '12:00');
+  assert.deepEqual(s.days[MON].autoPauses.map((p) => [C.timeOf(p.start), C.timeOf(p.end)]), [['12:00', '12:30']]);
   assert.equal(d.warnings.length, 0);
 
   // short day (≤ 6 h) → untouched
   s = fresh();
   C.clockIn(s, at(MON, '08:00'));
-  assert.equal(C.clockOut(s, at(MON, '12:45')), false);
+  assert.equal(C.clockOut(s, at(MON, '12:45')), 0);
   assert.equal(C.dayStats(s, MON).pause, 0);
 
-  // pause already taken → untouched
+  // 30 min pause taken → untouched
   s = fresh();
   C.clockIn(s, at(MON, '08:00'));
   C.startPause(s, at(MON, '11:00'));
-  C.resume(s, at(MON, '11:10'));
-  assert.equal(C.clockOut(s, at(MON, '16:30')), false);
-  assert.equal(C.dayStats(s, MON).pause, 10);
-
-  // started after 12:00 → window not inside work time → untouched
-  s = fresh();
-  C.clockIn(s, at(MON, '12:15'));
-  assert.equal(C.clockOut(s, at(MON, '19:00')), false);
+  C.resume(s, at(MON, '11:30'));
+  assert.equal(C.clockOut(s, at(MON, '16:30')), 0);
 
   // switched off → untouched
   s = fresh();
   s.settings.autoPause = false;
   C.clockIn(s, at(MON, '08:00'));
-  assert.equal(C.clockOut(s, at(MON, '16:30')), false);
+  assert.equal(C.clockOut(s, at(MON, '16:30')), 0);
+});
+
+test('short pause is filled up to 30 min, from 12:00', () => {
+  // pause 12:20–12:40 → 12:00–12:10 added
+  const s = fresh();
+  C.clockIn(s, at(MON, '08:00'));
+  C.startPause(s, at(MON, '12:20'));
+  C.resume(s, at(MON, '12:40'));
+  assert.equal(C.clockOut(s, at(MON, '16:40')), 10);
+  const d = C.dayStats(s, MON, at(MON, '18:00'));
+  assert.equal(d.pause, 30);
+  assert.equal(d.worked, 490);
+  assert.deepEqual(s.days[MON].autoPauses.map((p) => [C.timeOf(p.start), C.timeOf(p.end)]), [['12:00', '12:10']]);
+  assert.deepEqual(s.days[MON].work.map((w) => [C.timeOf(w.start), C.timeOf(w.end)]),
+    [['08:00', '12:00'], ['12:10', '12:20'], ['12:40', '16:40']]);
+});
+
+test('pause already running at 12:00 is extended right after it', () => {
+  const s = fresh();
+  C.clockIn(s, at(MON, '08:00'));
+  C.startPause(s, at(MON, '12:00'));
+  C.resume(s, at(MON, '12:20'));
+  assert.equal(C.clockOut(s, at(MON, '16:40')), 10);
+  assert.deepEqual(s.days[MON].autoPauses.map((p) => [C.timeOf(p.start), C.timeOf(p.end)]), [['12:20', '12:30']]);
+  assert.equal(C.dayStats(s, MON, at(MON, '18:00')).pause, 30);
+});
+
+test('day starting after 12:00: missing pause goes in the middle of the day', () => {
+  const s = fresh();
+  C.clockIn(s, at(MON, '12:15'));
+  assert.equal(C.clockOut(s, at(MON, '19:00')), 30);
+  assert.equal(C.dayStats(s, MON, at(MON, '20:00')).pause, 30);
+});
+
+test('half-day public holiday halves the target', () => {
+  const s = fresh();
+  s.settings.weeklyHours = 38.5;
+  const XE = '2026-12-24'; // Thursday
+  s.days[XE] = { absences: [{ id: 'h', type: 'publicHoliday', half: true, note: 'Christmas Eve' }] };
+  assert.equal(C.dailyTarget(s, XE), 38.5 * 60 / 10);
+  assert.ok(C.isWorkday(s, XE));
+  assert.equal(C.holidayName(s, XE), 'Christmas Eve');
+  s.days[XE].absences[0].half = false;
+  assert.equal(C.dailyTarget(s, XE), 0);
 });
 
 test('pause shortfall under a minute is ignored', () => {

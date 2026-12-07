@@ -138,7 +138,7 @@ function render() {
 }
 
 const DAY = 24 * 60 * C.MIN;
-const APP_VERSION = 23; // keep in sync with CACHE in sw.js
+const APP_VERSION = 24; // keep in sync with CACHE in sw.js
 
 function backupReminder(t) {
   const meta = state.meta;
@@ -496,17 +496,11 @@ function viewSettings() {
   <p class="muted small" style="margin:-4px 4px 0">A doctor's appointment from 15:00–17:30 credits 1:00 h (15:00–16:00).</p>
 
   <h2>Pause rule</h2><div class="list">
-    <label class="field inline"><span class="k">If pause is too short</span><select data-set="pauseRule">
-      <option value="off" ${s.pauseRule === 'off' ? 'selected' : ''}>Do nothing</option>
-      <option value="warn" ${s.pauseRule === 'warn' ? 'selected' : ''}>Warn me</option>
-      <option value="deduct" ${s.pauseRule === 'deduct' ? 'selected' : ''}>Auto-deduct</option>
-    </select></label>
     <label class="field inline"><span class="k">Minimum pause (min)</span><input type="number" min="0" step="5" inputmode="numeric" data-set="minPauseMin" value="${s.minPauseMin}"></label>
-    <label class="field inline"><span class="k">Fill up short pause</span><input type="checkbox" data-set="autoPause" ${s.autoPause ? 'checked' : ''}></label>
-    ${s.autoPause ? `<label class="field inline"><span class="k">Automatic pause starts at</span><input ${TIME_ATTRS} data-set="autoPauseStart" value="${s.autoPauseStart}"></label>` : ''}
     <label class="field inline"><span class="k">Required after (h)</span><input type="text" inputmode="decimal" data-set="minPauseAfterH" value="${s.minPauseAfterMin / 60}"></label>
+    <label class="field inline"><span class="k">Missing pause from</span><input ${TIME_ATTRS} data-set="autoPauseStart" value="${s.autoPauseStart}"></label>
   </div>
-  ${s.autoPause ? `<p class="muted small" style="margin:-4px 4px 0">When you clock out after more than ${C.fmtDur(s.minPauseAfterMin)} h with less than ${s.minPauseMin} min pause, the missing minutes are recorded as pause from ${s.autoPauseStart} (or right after a pause running then).</p>` : ''}
+  <p class="muted small" style="margin:-4px 4px 0">After more than ${C.fmtDur(s.minPauseAfterMin)} h of work, at least ${s.minPauseMin} min pause is always assumed. If you took less, the missing minutes are recorded as pause from ${s.autoPauseStart} when you clock out (or right after a pause running then).</p>
 
   <h2>Public holidays</h2><div class="list">
     <label class="field inline"><span class="k">Region</span><select data-set="holidayRegion">

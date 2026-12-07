@@ -128,17 +128,12 @@ test('weekends and public holidays have no target', () => {
   assert.equal(C.holidayName(s, '2026-12-08'), null);
 });
 
-test('pause rule: warn vs deduct', () => {
+test('too short pause after 6 h is always deducted', () => {
   const s = fresh();
   s.days[MON] = { work: [{ start: at(MON, '08:00'), end: at(MON, '16:00') }] };
-  let d = C.dayStats(s, MON);
-  assert.equal(d.worked, 480);
-  assert.equal(d.warnings.length, 1);
-  s.settings.pauseRule = 'deduct';
-  d = C.dayStats(s, MON);
+  const d = C.dayStats(s, MON);
   assert.equal(d.worked, 450);
-  s.settings.pauseRule = 'off';
-  assert.equal(C.dayStats(s, MON).warnings.length, 0);
+  assert.equal(d.pauseDeducted, 30);
 });
 
 test('vacation range skips weekends/holidays and summary counts', () => {
@@ -159,8 +154,8 @@ test('balance accumulates from start date', () => {
   const s = fresh();
   s.settings.startDate = MON;
   s.settings.initialBalanceMin = 60;
-  s.days[MON] = { work: [{ start: at(MON, '08:00'), end: at(MON, '17:30') }] }; // 9.5h, warn only
-  assert.equal(C.balanceBefore(s, '2026-11-17'), 60 + 90);
+  s.days[MON] = { work: [{ start: at(MON, '08:00'), end: at(MON, '17:30') }] }; // 9.5h without pause → 9h
+  assert.equal(C.balanceBefore(s, '2026-11-17'), 60 + 60);
   assert.equal(C.balanceBefore(s, MON), 60);
 });
 
@@ -170,10 +165,6 @@ test('leave-at accounts for target', () => {
   const now = at(MON, '10:00');
   const d = C.dayStats(s, MON, now);
   assert.equal(C.timeOf(C.leaveAt(s, d, d.target, now)), '16:30'); // includes 30 min break
-  s.settings.pauseRule = 'deduct';
-  assert.equal(C.timeOf(C.leaveAt(s, C.dayStats(s, MON, now), d.target, now)), '16:30');
-  s.settings.pauseRule = 'off'; // the break is assumed regardless of the pause rule
-  assert.equal(C.timeOf(C.leaveAt(s, C.dayStats(s, MON, now), d.target, now)), '16:30');
 });
 
 test('38.5 h week: leave time includes the remaining break', () => {
@@ -185,8 +176,7 @@ test('38.5 h week: leave time includes the remaining break', () => {
   const now = at(MON, '13:00');
   const d = C.dayStats(s, MON, now);
   assert.equal(C.timeOf(C.leaveAt(s, d, d.target, now)), '16:12');
-  // late in the day with deduct active, leave time stays consistent
-  s.settings.pauseRule = 'deduct';
+  // late in the day (deduction active), leave time stays consistent
   const late = at(MON, '15:00');
   assert.equal(C.timeOf(C.leaveAt(s, C.dayStats(s, MON, late), d.target, late)), '16:12');
 });
@@ -203,7 +193,7 @@ test('csv and import roundtrip', () => {
   const s = fresh();
   s.days[MON] = { work: [{ start: at(MON, '08:00'), end: at(MON, '16:30') }], note: 'hello, "world"' };
   const csv = C.toCSV(s, MON, MON, MON);
-  assert.match(csv, /2026-11-16,Mon,08:00,16:30,0.00,8.50,,8.50,8.00,0.50,"hello, ""world"""/);
+  assert.match(csv, /2026-11-16,Mon,08:00,16:30,0.00,8.00,,8.00,8.00,0.00,"hello, ""world"""/);
   const back = C.normalizeState(JSON.parse(JSON.stringify(s)));
   assert.deepEqual(back.days, s.days);
   assert.throws(() => C.normalizeState({ foo: 1 }));
@@ -242,7 +232,7 @@ test('days before the start date do not count toward week/month ±', () => {
   s.settings.startDate = '2026-11-18'; // Wednesday
   s.days[MON] = { work: [{ start: at(MON, '08:00'), end: at(MON, '16:00') }] };
   const wk = C.rangeTotals(s, MON, '2026-11-22', '2026-11-19', at('2026-11-19', '07:00'));
-  assert.equal(wk.credited, 480);   // hours are still shown
+  assert.equal(wk.credited, 450);   // hours still shown (8 h without pause → 7:30)
   assert.equal(wk.diff, -480);      // only Wednesday (missed) counts
 });
 
@@ -256,7 +246,6 @@ test('automatic pause on clock-out', () => {
   assert.equal(d.pause, 30);
   assert.equal(C.timeOf(s.days[MON].work[0].end), '12:00');
   assert.deepEqual(s.days[MON].autoPauses.map((p) => [C.timeOf(p.start), C.timeOf(p.end)]), [['12:00', '12:30']]);
-  assert.equal(d.warnings.length, 0);
 
   // short day (≤ 6 h) → untouched
   s = fresh();
@@ -271,11 +260,6 @@ test('automatic pause on clock-out', () => {
   C.resume(s, at(MON, '11:30'));
   assert.equal(C.clockOut(s, at(MON, '16:30')), 0);
 
-  // switched off → untouched
-  s = fresh();
-  s.settings.autoPause = false;
-  C.clockIn(s, at(MON, '08:00'));
-  assert.equal(C.clockOut(s, at(MON, '16:30')), 0);
 });
 
 test('short pause is filled up to 30 min, from 12:00', () => {
@@ -324,22 +308,19 @@ test('half-day public holiday halves the target', () => {
 
 test('pause shortfall under a minute is ignored', () => {
   const s = fresh();
-  s.settings.pauseRule = 'deduct';
   s.days[MON] = { work: [
     { start: at(MON, '08:00'), end: at(MON, '12:00') + 20e3 },   // 12:00:20
     { start: at(MON, '12:30'), end: at(MON, '16:30') },          // pause 29:40
   ] };
   const d = C.dayStats(s, MON);
-  assert.equal(d.warnings.length, 0);
   assert.equal(d.pauseDeducted, 0);
   s.days[MON].work[1].start = at(MON, '12:20');                  // pause ~20 min → real shortfall
-  assert.equal(C.dayStats(s, MON).warnings.length, 1);
+  assert.ok(C.dayStats(s, MON).pauseDeducted > 9);
 });
 
 test('target time stays the same before and after the break', () => {
   const s = fresh();
   s.settings.weeklyHours = 38.5;      // 7:42 per day
-  s.settings.pauseRule = 'off';
   C.clockIn(s, at(MON, '08:43'));
   const morning = at(MON, '09:00');
   const t1 = C.leaveAt(s, C.dayStats(s, MON, morning), 462, morning);
@@ -358,10 +339,9 @@ test('Friday: break only assumed if more than 6 h are still needed', () => {
     const s = fresh();
     s.settings.startDate = MON;
     s.settings.weeklyHours = 38.5;            // 38:30 per week
-    s.settings.autoPause = false;
-    s.settings.pauseRule = 'off';
-    for (const k of [MON, '2026-11-17', '2026-11-18']) s.days[k] = { work: [{ start: at(k, '08:00'), end: at(k, '16:30') }] }; // 8:30 each
-    s.days['2026-11-19'] = { work: [{ start: at('2026-11-19', '08:00'), end: at('2026-11-19', thuEnd) }] };
+      const withPause = (k, end) => ({ work: [{ start: at(k, '07:30'), end: at(k, '12:00') }, { start: at(k, '12:30'), end: at(k, end) }] });
+    for (const k of [MON, '2026-11-17', '2026-11-18']) s.days[k] = withPause(k, '16:30'); // 8:30 each
+    s.days['2026-11-19'] = withPause('2026-11-19', thuEnd);
     C.clockIn(s, at(FRI, '08:00'));
     const now = at(FRI, '08:00');
     const d = C.dayStats(s, FRI, now);
@@ -370,7 +350,7 @@ test('Friday: break only assumed if more than 6 h are still needed', () => {
     return C.timeOf(C.leaveAt(s, d, goal, now));
   };
   // Mon–Wed 25:30 + Thu 8:00 = 33:30 → 5:00 needed → no break → 13:00
-  assert.equal(make('16:00'), '13:00');
+  assert.equal(make('16:00'), '13:00'); // Thu 07:30–16:00 with 30 min pause = 8:00
   // Thu 6:30 → 32:00 → 6:30 needed → break added → 15:00
   assert.equal(make('14:30'), '15:00');
   // exactly 6:00 needed → no break → 14:00
@@ -446,21 +426,20 @@ test('comp time fills the day/week but comes out of the overall balance', () => 
 test('overall balance only takes whole weeks, after the last workday is done', () => {
   const s = fresh();
   s.settings.startDate = MON;
-  s.settings.autoPause = false;
-  const day = (k, from, to) => ({ work: [{ start: at(k, from), end: at(k, to) }] });
+  const day = (k, from, to) => ({ work: [{ start: at(k, from), end: at(k, '12:00') }, { start: at(k, '12:30'), end: at(k, to) }] });
   // week 1: Mon–Fri 9 h each (target 8) → +5 h
-  for (const d of ['16', '17', '18', '19']) s.days[`2026-11-${d}`] = day(`2026-11-${d}`, '08:00', '17:00');
-  C.clockIn(s, at('2026-11-20', '08:00'));
+  for (const d of ['16', '17', '18', '19']) s.days[`2026-11-${d}`] = day(`2026-11-${d}`, '07:30', '17:00');
+  C.clockIn(s, at('2026-11-20', '07:30'));
   assert.equal(C.overallBalance(s, at('2026-11-20', '12:00')), 0); // Friday, not clocked out yet
   C.clockOut(s, at('2026-11-20', '17:00'));
   assert.equal(C.overallBalance(s, at('2026-11-20', '18:00')), 5 * 60); // Friday done
   // week 2: Monday +1 h, rest not yet worked
-  s.days['2026-11-23'] = day('2026-11-23', '08:00', '17:00');
+  s.days['2026-11-23'] = day('2026-11-23', '07:30', '17:00');
   assert.equal(C.overallBalance(s, at('2026-11-24', '10:00')), 5 * 60); // week 2 not counted yet
   // comp time in week 2 comes out of the balance once that week is done
   s.days['2026-11-24'] = { absences: [{ id: 'c', type: 'compTime', min: 480 }] };
-  for (const d of ['25', '26']) s.days[`2026-11-${d}`] = day(`2026-11-${d}`, '08:00', '16:00');
-  s.days['2026-11-27'] = day('2026-11-27', '08:00', '15:00');
+  for (const d of ['25', '26']) s.days[`2026-11-${d}`] = day(`2026-11-${d}`, '07:30', '16:00');
+  s.days['2026-11-27'] = day('2026-11-27', '07:30', '15:00');
   assert.equal(C.overallBalance(s, at('2026-11-27', '20:00')), 5 * 60 + 60 - 60 - 8 * 60);
 });
 

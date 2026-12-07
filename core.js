@@ -29,11 +29,9 @@ export function defaultSettings(today = dateKey(Date.now())) {
     apptWindowEnd: '16:00',
     startDate: today,                 // overtime balance is counted from this day
     initialBalanceMin: 0,             // overtime carried in from before startDate
-    pauseRule: 'warn',                // 'off' | 'warn' | 'deduct'
     minPauseMin: 30,
     minPauseAfterMin: 360,
-    autoPause: true,                  // insert a pause on clock-out if none was taken
-    autoPauseStart: '12:00',          // …starting at this time, lasting minPauseMin
+    autoPauseStart: '12:00',          // a missing pause is recorded from this time on clock-out
     holidayRegion: 'none',
   };
 }
@@ -274,19 +272,12 @@ export function dayStats(state, key, now = Date.now()) {
   const onPause = cur?.mode === 'pause' && dateKey(cur.since) === key;
   if (onPause) pause += Math.max(0, now - cur.since) / MIN;
 
-  const warnings = [];
+  // Too short a pause after more than 6 h: the missing minutes don't count as work
+  // (shortfalls under a minute, e.g. a 29:40 pause, are ignored).
   let pauseDeducted = 0;
-  // shortfalls under a minute (e.g. a 29:40 pause) are ignored
-  if (s.pauseRule !== 'off' && worked > s.minPauseAfterMin && s.minPauseMin - pause >= 1) {
-    const shortfall = Math.min(s.minPauseMin - pause, worked - s.minPauseAfterMin);
-    const after = fmtDur(s.minPauseAfterMin);
-    if (s.pauseRule === 'deduct') {
-      worked -= shortfall;
-      pauseDeducted = shortfall;
-      warnings.push(`${fmtDur(shortfall)} deducted: at least ${s.minPauseMin} min pause is required after ${after} h of work.`);
-    } else {
-      warnings.push(`Pause is shorter than ${s.minPauseMin} min after more than ${after} h of work.`);
-    }
+  if (worked > s.minPauseAfterMin && s.minPauseMin - pause >= 1) {
+    pauseDeducted = Math.min(s.minPauseMin - pause, worked - s.minPauseAfterMin);
+    worked -= pauseDeducted;
   }
 
   let fullDayCredit = 0;
@@ -322,7 +313,6 @@ export function dayStats(state, key, now = Date.now()) {
     vacationDays,
     absences: day.absences || [],
     note: day.note || '',
-    warnings,
   };
 }
 
@@ -490,7 +480,7 @@ export function clockOut(state, now) {
 export function applyAutoPause(state, key) {
   const s = state.settings;
   const day = state.days[key];
-  if (!s.autoPause || !day?.work?.length || !(s.minPauseMin > 0)) return 0;
+  if (!day?.work?.length || !(s.minPauseMin > 0)) return 0;
   const d = dayStats(state, key, Date.now());
   if (d.running || d.onPause) return 0;
   const worked = d.worked + d.pauseDeducted;
@@ -601,7 +591,7 @@ export function normalizeState(raw, today) {
   }
   return {
     version: 1,
-    settings: { ...defaultSettings(today), ...raw.settings },
+    settings: (({ pauseRule, autoPause, ...rest }) => ({ ...defaultSettings(today), ...rest }))(raw.settings),
     days: migrateDays(raw.days),
     current: raw.current || null,
     meta: raw.meta && typeof raw.meta === 'object' ? raw.meta : {},

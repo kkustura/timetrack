@@ -37,6 +37,7 @@ function save() { localSet(STORAGE_KEY, JSON.stringify(state)); }
 function ensureMeta() {
   state.meta ||= {};
   if (!state.meta.firstUse) { state.meta.firstUse = Date.now(); save(); }
+  if (C.fillMissingPauses(state, Date.now())) save();
 }
 ensureMeta();
 
@@ -138,7 +139,7 @@ function render() {
 }
 
 const DAY = 24 * 60 * C.MIN;
-const APP_VERSION = 24; // keep in sync with CACHE in sw.js
+const APP_VERSION = 25; // keep in sync with CACHE in sw.js
 
 function backupReminder(t) {
   const meta = state.meta;
@@ -372,7 +373,7 @@ function viewMonth() {
     const wd = C.weekday(d.key);
     const weekend = !state.settings.workdays.includes(wd);
     const vacation = d.absences.some((a) => a.type === 'vacation');
-    const dayOff = (!!d.holiday && !C.isHalfHoliday(state, d.key)) || vacation;
+    const dayOff = !!d.holiday || vacation;
     if (d.holiday) holidays.push(d);
     const showDiff = C.countsTowardBalance(d, today, state.settings.startDate) && (d.target || d.credited);
     const icons = [...new Set(d.absences.filter((a) => a.type !== 'publicHoliday' && a.type !== 'vacation')
@@ -624,6 +625,7 @@ function saveEditor() {
   if (!work.length && !absences.length && !day.note) delete state.days[key];
   else state.days[key] = day;
   C.trimWorkAroundAppointments(state, key, now());
+  if (!state.current || C.dateKey(state.current.since) !== key) C.applyAutoPause(state, key);
   save();
   $dlg.close();
   draft = null;
@@ -853,7 +855,7 @@ setInterval(tick, 1000);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') { state = load(); ensureMeta(); render(); }
 });
-window.addEventListener('storage', (e) => { if (e.key === STORAGE_KEY) { state = load(); render(); } });
+window.addEventListener('storage', (e) => { if (e.key === STORAGE_KEY) { state = load(); ensureMeta(); render(); } });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;

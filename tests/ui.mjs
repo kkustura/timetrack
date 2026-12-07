@@ -313,7 +313,7 @@ for (const scheme of ['light', 'dark']) {
   assert.match(t2, /of 3:51 h target/, t2);
   assert.match(t2, /Christmas Eve/);
   await page.click('[data-tab="month"]');
-  assert.equal(await page.$('.cal-cell.today.dayoff'), null);
+  assert.ok(await page.$('.cal-cell.today.dayoff'), 'half holiday is red too');
   assert.doesNotMatch(await page.textContent('#view'), /⚠️/);
   await ctx.close();
 }

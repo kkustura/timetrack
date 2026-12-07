@@ -454,3 +454,16 @@ test('booked comp time: entered but not yet taken out of the overall balance', (
   // once that week is closed, it is no longer "booked"
   assert.equal(C.bookedCompTime(s, at('2026-12-05', '10:00')).min, 0);
 });
+
+test('missing pause is filled in on finished past days', () => {
+  const s = fresh();
+  const FRI = '2026-12-04';
+  s.days[FRI] = { work: [{ start: at(FRI, '08:26'), end: at(FRI, '12:42') }, { start: at(FRI, '13:08'), end: at(FRI, '16:15') }] };
+  const before = C.dayStats(s, FRI, at('2026-12-07', '10:00'));
+  assert.equal(C.fillMissingPauses(s, at('2026-12-07', '10:00')), 1);
+  const after = C.dayStats(s, FRI, at('2026-12-07', '10:00'));
+  assert.equal(after.worked, before.worked); // 7:19 either way
+  assert.equal(after.pause, 30);
+  assert.deepEqual(s.days[FRI].autoPauses.map((p) => [C.timeOf(p.start), C.timeOf(p.end)]), [['12:00', '12:04']]);
+  assert.equal(C.fillMissingPauses(s, at('2026-12-07', '10:00')), 0); // only once
+});

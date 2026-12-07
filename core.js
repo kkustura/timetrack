@@ -515,6 +515,19 @@ export function applyAutoPause(state, key) {
   return missing;
 }
 
+/** Record the missing pause on finished past days (e.g. days logged before the
+ *  fill-up existed, or edited by hand). Returns how many days changed. */
+export function fillMissingPauses(state, now = Date.now()) {
+  const today = dateKey(now);
+  const open = state.current ? dateKey(state.current.since) : null;
+  let n = 0;
+  for (const key of Object.keys(state.days)) {
+    if (key >= today || key === open) continue;
+    if (applyAutoPause(state, key)) n++;
+  }
+  return n;
+}
+
 /** Cut appointment periods out of the work periods of `key` (and out of a running
  *  clock-in that started that day), so work and appointments never overlap. */
 export function trimWorkAroundAppointments(state, key, now) {

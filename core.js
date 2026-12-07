@@ -398,8 +398,10 @@ export function leaveAt(state, stats, goalMin, now) {
   const worked = stats.worked + stats.pauseDeducted; // undo any deduction; it is re-added below
   let remaining = goalMin - (worked + stats.absenceCredit);
   if (remaining <= 0) return null;
-  // the day (work + appointments) is longer than 6 h → assume the full pause
-  if (s.minPauseMin - stats.pause >= 1 && worked + stats.absenceCredit + remaining > s.minPauseAfterMin) {
+  // the time actually spent working (work + appointments, not comp time or
+  // vacation) will be longer than 6 h → assume the full pause
+  const fixedCredit = stats.absenceCredit - stats.apptCredit;
+  if (s.minPauseMin - stats.pause >= 1 && goalMin - fixedCredit > s.minPauseAfterMin) {
     remaining += s.minPauseMin - stats.pause;
   }
   return now + remaining * MIN;

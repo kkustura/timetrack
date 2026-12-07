@@ -139,7 +139,7 @@ function render() {
 }
 
 const DAY = 24 * 60 * C.MIN;
-const APP_VERSION = 25; // keep in sync with CACHE in sw.js
+const APP_VERSION = 26; // keep in sync with CACHE in sw.js
 
 function backupReminder(t) {
   const meta = state.meta;

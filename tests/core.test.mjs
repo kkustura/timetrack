@@ -467,3 +467,14 @@ test('missing pause is filled in on finished past days', () => {
   assert.deepEqual(s.days[FRI].autoPauses.map((p) => [C.timeOf(p.start), C.timeOf(p.end)]), [['12:00', '12:04']]);
   assert.equal(C.fillMissingPauses(s, at('2026-12-07', '10:00')), 0); // only once
 });
+
+test('comp time does not make a short working day need a pause', () => {
+  const s = fresh();
+  s.settings.weeklyHours = 38.5;
+  const D = '2026-12-07';
+  s.days[D] = { absences: [{ id: 'c', type: 'compTime', min: 240 }] };
+  C.clockIn(s, at(D, '07:52'));
+  const t = at(D, '11:17');
+  const d = C.dayStats(s, D, t);
+  assert.equal(C.timeOf(C.leaveAt(s, d, d.target, t)), '11:34'); // 3:42 work + 4:00 comp, no pause
+});

@@ -443,7 +443,7 @@ test('overall balance only takes whole weeks, after the last workday is done', (
   assert.equal(C.overallBalance(s, at('2026-11-27', '20:00')), 5 * 60 + 60 - 60 - 8 * 60);
 });
 
-test('booked comp time: entered but not yet taken out of the overall balance', () => {
+test('booked comp time: only upcoming days; taken comp time leaves the balance that day', () => {
   const s = fresh();
   s.settings.startDate = MON;
   s.days['2026-11-30'] = { absences: [{ id: 'c', type: 'compTime', min: 240 }] }; // next Monday
@@ -451,8 +451,12 @@ test('booked comp time: entered but not yet taken out of the overall balance', (
   const b = C.bookedCompTime(s, at('2026-11-20', '10:00'));
   assert.equal(b.min, 240);
   assert.deepEqual(b.days, [{ key: '2026-11-30', min: 240 }]);
-  // once that week is closed, it is no longer "booked"
-  assert.equal(C.bookedCompTime(s, at('2026-12-05', '10:00')).min, 0);
+  // the day after it was taken (week still open): no longer booked, already subtracted
+  const t = at('2026-12-01', '10:00');
+  assert.equal(C.bookedCompTime(s, t).min, 0);
+  const tue = C.overallBalance(s, t);
+  s.days['2026-11-30'].absences = [];
+  assert.equal(C.overallBalance(s, t) - tue, 240);
 });
 
 test('missing pause is filled in on finished past days', () => {

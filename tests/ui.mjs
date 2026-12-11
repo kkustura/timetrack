@@ -86,6 +86,9 @@ for (const scheme of ['light', 'dark']) {
   await page.click('[data-tab="month"]');
   await page.screenshot({ path: `shots/month-${scheme}.png`, fullPage: true });
   assert.match(await page.textContent('#view'), /Overtime balance since/);
+  await page.click('[data-act="month"][data-d="1"]');
+  assert.doesNotMatch(await page.textContent('#view'), /Overtime balance since/, 'overall only on current month');
+  await page.click('[data-act="month"][data-d="-1"]');
   await page.click('.cal-cell.today');
   await page.click('[data-act="dlg-add-work"]');
   await page.click('[data-act="dlg-cancel"]');
@@ -264,7 +267,7 @@ for (const scheme of ['light', 'dark']) {
   await page.click('[data-tab="month"]');
   const mt = (await page.textContent('#view')).replace(/\s+/g, ' ');
   assert.match(mt, /Overtime balance since [^−+]*\+3:51/, mt);
-  assert.match(mt, /Booked as comp time \(Mon, Nov 30 4:00 h\) ?−4:00/, mt);
+  assert.match(mt, /Upcoming comp time \(Mon, Nov 30 4:00 h\) ?−4:00/, mt);
   assert.match(mt, /Left after bookings ?−0:09/, mt);
   await page.locator('h2', { hasText: 'Overall' }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'shots/booked-light.png' });

@@ -139,7 +139,7 @@ function render() {
 }
 
 const DAY = 24 * 60 * C.MIN;
-const APP_VERSION = 26; // keep in sync with CACHE in sw.js
+const APP_VERSION = 27; // keep in sync with CACHE in sw.js
 
 function backupReminder(t) {
   const meta = state.meta;
@@ -400,19 +400,20 @@ function viewMonth() {
     html += `<h2>Public holidays</h2><div class="list">${holidays.map((d) =>
       `<div class="li"><span class="cal-hn">${Number(d.key.slice(8))}</span><span class="grow">${esc(d.holiday)}</span><span class="muted small">${WD_SHORT[C.weekday(d.key)]}</span></div>`).join('')}</div>`;
   }
+  if (first > today || last < today) return html; // overall balance only on the current month
   const overall = C.overallBalance(state, t);
   const booked = C.bookedCompTime(state, t);
   html += `<h2>Overall</h2><div class="list"><div class="li">
     <span class="grow small muted">Overtime balance since ${esc(shortDate(state.settings.startDate))}</span>
     <span class="num small ${signCls(overall)}">${C.fmtDur(overall, true)}</span>
   </div>${booked.min ? `<div class="li">
-    <span class="grow small muted">Booked as comp time <span class="nowrap">(${booked.days.map((b) => `${esc(shortDate(b.key))} ${C.fmtDur(b.min)} h`).join(', ')})</span></span>
+    <span class="grow small muted">Upcoming comp time <span class="nowrap">(${booked.days.map((b) => `${esc(shortDate(b.key))} ${C.fmtDur(b.min)} h`).join(', ')})</span></span>
     <span class="num small">−${C.fmtDur(booked.min)}</span>
   </div><div class="li">
     <span class="grow small"><b>Left after bookings</b></span>
     <span class="num small ${signCls(overall - booked.min)}"><b>${C.fmtDur(overall - booked.min, true)}</b></span>
   </div>` : ''}</div>
-  <p class="muted small" style="margin:-4px 4px 0">Updated once a week, after you clock out on your last working day. The running week stays in Week ±.</p>`;
+  <p class="muted small" style="margin:-4px 4px 0">Updated once a week, after you clock out on your last working day; the running week stays in Week ±. Comp time is taken out on the day you use it.</p>`;
   return html;
 }
 
